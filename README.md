@@ -46,3 +46,13 @@ No Gradle needed. With the Android SDK in `~/Library/Android/sdk` (build-tools 3
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Updates
+
+The app checks this repository's GitHub releases once a day and shows a notification when there is a newer version,
+with the release's highlights, **Update** and **Skip this version**. **Check for updates** at the bottom of the main
+screen opens the same window. Each download is checked against the release's `SHA256SUMS.txt` and against the
+installed app's signature before Android's installer asks to confirm.
+
+To release: write `release-notes/<version>.md` (a few `- ` highlight bullets, a line with only `---`, then the
+details), run `./release.sh <version>` to build and check, then `./release.sh <version> --publish`.

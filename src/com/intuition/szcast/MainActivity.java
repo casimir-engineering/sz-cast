@@ -41,7 +41,8 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private DisplayManager dm;
     private SharedPreferences prefs;
-    private TextView status, cropButton, cropNote, previewHint;
+    private TextView status, cropButton, cropNote, previewHint, footer;
+    private final com.intuition.updates.Updater.Listener updateWatch = this::showFooter;
     private View statusDot;
     private Switch autoSwitch;
     private CropFrameView preview;
@@ -180,11 +181,28 @@ public class MainActivity extends Activity {
         saved.addView(cardList);
         col.addView(saved);
 
+        // Version and updates
+        footer = Ui.text(this, "", 14, Ui.TEXT2);
+        footer.setGravity(android.view.Gravity.CENTER);
+        footer.setPadding(0, Ui.dp(this, 14), 0, Ui.dp(this, 14));
+        footer.setOnClickListener(v -> startActivity(new Intent(this, com.intuition.updates.UpdateActivity.class)));
+        col.addView(footer, Ui.topMargin(this, 4));
+
         ScrollView sv = new ScrollView(this);
         sv.addView(col);
         setContentView(sv);
 
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2);
+        com.intuition.updates.Updater.onAppStart(this);
+    }
+
+    private void showFooter() {
+        com.intuition.updates.Updater.Release r = com.intuition.updates.Updater.offer;
+        boolean newer = r != null && !r.version.equals(com.intuition.updates.Updater.skipped(this))
+                && com.intuition.updates.Updater.status == com.intuition.updates.Updater.Status.AVAILABLE;
+        footer.setText(newer ? "Version " + r.version + " is available · See what's new"
+                : "Version " + com.intuition.updates.Updater.installedVersion(this) + " · Check for updates");
+        footer.setTextColor(newer ? Ui.ACCENT : Ui.TEXT2);
     }
 
     @Override protected void onResume() {
@@ -196,9 +214,12 @@ public class MainActivity extends Activity {
         loadPreview();
         refresh();
         showCards();
+        showFooter();
+        com.intuition.updates.Updater.setListener(updateWatch);
     }
 
     @Override protected void onPause() {
+        com.intuition.updates.Updater.clearListener(updateWatch);
         shown = null;
         CastService.appHidden();
         dm.unregisterDisplayListener(displayWatch);
