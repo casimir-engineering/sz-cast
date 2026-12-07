@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
     private final List<TextView> resolutionViews = new ArrayList<>();
     private Presentation presentation;
     private boolean updatingSwitch;
-    private Runnable afterStart; // what to do once cropping has started (Remove bars now asked for it)
+    private Runnable afterStart; // what to do once cropping has started (Auto-detect once asked for it)
 
     static void refreshIfShown() { if (shown != null) { shown.refresh(); shown.showCards(); } }
 
@@ -102,13 +102,13 @@ public class MainActivity extends Activity {
         // Automatic
         LinearLayout auto = Ui.card(this);
         auto.addView(Ui.title(this, "Find the black bars for me"));
-        auto.addView(Ui.note(this, "Remove bars now looks at your video 5 seconds after you tap it, so you have time "
-                + "to switch to it with its controls hidden, and saves the result below. Automatic keeps checking "
+        auto.addView(Ui.note(this, "Auto-detect once looks at your video 5 seconds after you tap it, so you have time "
+                + "to switch to it with its controls hidden, and saves the result below. Live auto-crop keeps checking "
                 + "while you watch. Both turn cropping on if it's off, and are also in the notification."));
         LinearLayout ar = Ui.row(this);
-        ar.addView(Ui.button(this, "Remove bars now", false, v -> detectSoon()), Ui.weight(this, 0));
+        ar.addView(Ui.button(this, "Auto-detect once", false, v -> detectSoon()), Ui.weight(this, 0));
         autoSwitch = new Switch(this);
-        autoSwitch.setText("Automatic");
+        autoSwitch.setText("Live auto-crop");
         autoSwitch.setTextColor(Ui.TEXT);
         autoSwitch.setTextSize(15);
         autoSwitch.setTypeface(Ui.MEDIUM);
@@ -316,7 +316,7 @@ public class MainActivity extends Activity {
         if (CastService.instance != null) CastService.instance.setAuto(on);
         else prefs.edit().putBoolean("auto", on).apply();
         refresh();
-        if (on && CastService.instance == null) toggleCrop(); // Automatic needs cropping on; the service starts it
+        if (on && CastService.instance == null) toggleCrop(); // Live auto-crop needs cropping on; the service starts it
     }
 
     private void detectSoon() {
@@ -384,7 +384,7 @@ public class MainActivity extends Activity {
         cardList.removeAllViews();
         List<Cards.Card> cards = Cards.load(this);
         if (cards.isEmpty()) {
-            cardList.addView(Ui.note(this, "None yet. Crops you save from Remove bars now or from the picture show up here."));
+            cardList.addView(Ui.note(this, "None yet. Crops you save from Auto-detect once or from the picture show up here."));
             return;
         }
         float[] s = landscapeScreen();

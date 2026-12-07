@@ -194,7 +194,7 @@ public class CastService extends Service {
 
     private float[] lastSeen;
 
-    /** Automatic mode: checks the picture every second; a new crop must be seen twice in a row before it applies. */
+    /** Live auto-crop: checks the picture every second; a new crop must be seen twice in a row before it applies. */
     private final Runnable autoTick = new Runnable() {
         @Override public void run() {
             grab(480, frame -> {
@@ -223,10 +223,10 @@ public class CastService extends Service {
         boolean on = projection != null && isAuto();
         return new Notification.Builder(this, "cast")
                 .setSmallIcon(android.R.drawable.ic_menu_slideshow)
-                .setContentTitle(on ? "Removing black bars automatically" : "Cropping the picture on the wireless display")
+                .setContentTitle(on ? "Live auto-crop is on" : "Cropping the picture on the wireless display")
                 .setContentText("Tap to change the crop or stop")
-                .addAction(new Notification.Action.Builder(null, "Remove bars now", detect).build())
-                .addAction(new Notification.Action.Builder(null, on ? "Automatic: on" : "Automatic: off", auto).build())
+                .addAction(new Notification.Action.Builder(null, "Auto-detect once", detect).build())
+                .addAction(new Notification.Action.Builder(null, on ? "Live auto-crop: on" : "Live auto-crop: off", auto).build())
                 .setContentIntent(open).setOngoing(true).build();
     }
 
