@@ -7,7 +7,6 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
-import android.graphics.SurfaceTexture;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.VirtualDisplay;
 import android.media.projection.MediaProjection;
@@ -33,8 +32,7 @@ public class CastService extends Service {
     private final List<FrameListener> listeners = new ArrayList<>();
     private MediaProjection projection;
     private VirtualDisplay vd;
-    private SurfaceTexture texture;
-    private Surface surface;
+    private Surface surface; // the projector view's surface while it shows the capture; the view owns it
     private int dpi;
     private int contentW, contentH;
     private DisplayManager dm;
@@ -44,6 +42,13 @@ public class CastService extends Service {
         public void onDisplayRemoved(int id) {}
         public void onDisplayChanged(int id) { if (id == Display.DEFAULT_DISPLAY && contentW == 0) updateSize(); }
     };
+
+    /** Long side of the capture in pixels, 0 for the phone's full resolution. Set from the app's settings. */
+    static final String CAPTURE_LONG_SIDE = "capture_long_side";
+
+    // Kept in a field: SharedPreferences only holds its listeners weakly.
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener captureWatch =
+            (p, k) -> { if (CAPTURE_LONG_SIDE.equals(k)) updateSize(); };
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -68,6 +73,7 @@ public class CastService extends Service {
         instance = this;
         dm = getSystemService(DisplayManager.class);
         dm.registerDisplayListener(rotationWatch, handler);
+        Crop.prefs(this).registerOnSharedPreferenceChangeListener(captureWatch);
         computeSize();
         useReader();
         if (isAuto()) handler.postDelayed(autoTick, 1000);
@@ -220,7 +226,6 @@ public class CastService extends Service {
                 .setContentIntent(open).setOngoing(true).build();
     }
 
-    /** Capture size: phone screen in its current orientation, scaled so the long side is at most 1920. */
     /**
      * Phone screen size in its current orientation. Read from the panel's physical mode and rotation:
      * getRealMetrics() reports the projector's size once our projector view runs in this process.
@@ -234,9 +239,15 @@ public class CastService extends Service {
         return swap ? new int[]{b, a} : new int[]{a, b};
     }
 
+    static int captureLongSide(android.content.Context c) {
+        try { return Crop.prefs(c).getInt(CAPTURE_LONG_SIDE, 0); } catch (ClassCastException e) { return 0; }
+    }
+
+    /** Capture size: phone screen in its current orientation, scaled down to the chosen long side if any. */
     private boolean computeSize() {
         int[] p = contentW > 0 ? new int[]{contentW, contentH} : phoneScreen(dm);
-        float s = Math.min(1f, 1920f / Math.max(p[0], p[1]));
+        int cap = captureLongSide(this);
+        float s = cap <= 0 ? 1f : Math.min(1f, (float) cap / Math.max(p[0], p[1]));
         int w = Math.round(p[0] * s) & ~1, h = Math.round(p[1] * s) & ~1;
         dpi = Math.max(120, Math.round(DisplayMetrics.DENSITY_DEVICE_STABLE * s));
         boolean changed = w != frameW || h != frameH;
@@ -247,9 +258,11 @@ public class CastService extends Service {
 
     private void updateSize() {
         if (!computeSize()) return;
-        if (texture != null) texture.setDefaultBufferSize(frameW, frameH);
-        if (vd != null) vd.resize(frameW, frameH, dpi);
-        if (texture == null) useReader();
+        // The projector view's surface was made for the old size. Stop feeding it before the capture changes size,
+        // so it never gets a picture of the new shape; the view then brings a new surface made for the new size.
+        if (surface != null && vd != null) vd.setSurface(null);
+        surface = null;
+        useReader();
         for (FrameListener l : new ArrayList<>(listeners)) l.onFrameSize(frameW, frameH);
     }
 
@@ -304,42 +317,40 @@ public class CastService extends Service {
         }
     }
 
-    void attach(SurfaceTexture st, FrameListener l) {
-        if (projection == null) return;
+    /** Shows the capture in this surface, which must have been made for frameW x frameH. */
+    void attach(Surface s, FrameListener l) {
+        if (projection == null || s == null) return;
         if (!listeners.contains(l)) listeners.add(l);
-        texture = st;
-        st.setDefaultBufferSize(frameW, frameH);
-        if (surface != null) surface.release();
-        surface = new Surface(st);
+        surface = s;
         if (vd == null) {
             vd = projection.createVirtualDisplay("sz-cast", frameW, frameH, dpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, handler);
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, s, null, handler);
         } else {
             vd.resize(frameW, frameH, dpi);
-            vd.setSurface(surface);
+            vd.setSurface(s);
         }
-        l.onFrameSize(frameW, frameH);
     }
 
-    void detach(SurfaceTexture st, FrameListener l) {
-        listeners.remove(l);
-        if (texture == st) {
-            if (surface != null) surface.release();
-            surface = null; texture = null;
-            useReader();
-        }
+    /** The surface is going away; does nothing if the capture is not drawing into it. */
+    void detach(Surface s) {
+        if (s == null || surface != s) return;
+        surface = null;
+        useReader();
     }
+
+    void removeListener(FrameListener l) { listeners.remove(l); }
 
     @Override public void onDestroy() {
         instance = null;
         handler.removeCallbacks(autoTick);
         handler.removeCallbacks(snapTick);
         if (dm != null) dm.unregisterDisplayListener(rotationWatch);
+        Crop.prefs(this).unregisterOnSharedPreferenceChangeListener(captureWatch);
         if (vd != null) vd.release();
         if (held != null) held.close();
         if (reader != null) reader.close();
         if (projection != null) projection.stop();
-        if (surface != null) surface.release();
+        surface = null;
         ProjectorActivity.closeAll();
         MainActivity.refreshIfShown();
         super.onDestroy();
