@@ -33,7 +33,7 @@ fi
 
 ./build.sh
 out=dist/$version; mkdir -p $out
-apk=sz-cast-$version.apk
+apk=SZCast.apk   # same name every release: the README's download button points at it
 cp build/sz-cast.apk $out/$apk
 (cd $out && shasum -a 256 $apk > SHA256SUMS.txt)
 echo "built $out/$apk"; cat $out/SHA256SUMS.txt

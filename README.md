@@ -2,6 +2,10 @@
 
 SZ Cast mirrors your Android phone to a Miracast wireless display (TV, projector, monitor), with sound, and can crop the picture so the black bars around a video disappear on the big screen.
 
+<a href="https://github.com/casimir-engineering/sz-cast/releases/latest/download/SZCast.apk"><img src="https://img.shields.io/badge/Download%20for-Android-2ea44f?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android" height="46"></a>
+
+Android 10 or later
+
 ## What it does
 
 - **Connect** to a wireless display using the phone's own Miracast support. Picture and sound go to the display.
@@ -24,6 +28,11 @@ Only real black counts as a bar: dark scenes are never cut, and subtitles shown 
 - A TV, projector or monitor with a Miracast receiver. Turn on its screen mirroring before connecting.
 
 Tested with a Xiaomi phone on Android 16 and an XGIMI projector.
+
+## Install
+
+Open this page on your phone, tap the button above and open `SZCast.apk`. The first time, Android asks you to
+allow installs from your browser. After that the app keeps itself up to date (see [Updates](#updates)).
 
 ## Using it
 
