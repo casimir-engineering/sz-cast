@@ -118,7 +118,7 @@ final class CropFrameView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (!editable || bitmap == null) return false;
+        if (!editable || bitmap == null) return super.onTouchEvent(e); // a plain click opens the editor
         float x = e.getX(), y = e.getY();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:

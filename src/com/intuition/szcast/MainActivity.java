@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private final List<View> formatRows = new ArrayList<>();
     private Presentation presentation;
     private boolean updatingSwitch;
+    private Runnable afterStart; // what to do once cropping has started (Remove bars now asked for it)
 
     static void refreshIfShown() { if (shown != null) { shown.refresh(); shown.showCards(); } }
 
@@ -97,6 +98,31 @@ public class MainActivity extends Activity {
         proj.addView(pr, Ui.topMargin(this, 10));
         col.addView(proj);
 
+        // Automatic
+        LinearLayout auto = Ui.card(this);
+        auto.addView(Ui.title(this, "Find the black bars for me"));
+        auto.addView(Ui.note(this, "Remove bars now looks at your video 4 seconds after you tap it, so you have time "
+                + "to switch to it with its controls hidden, and saves the result below. Automatic keeps checking "
+                + "while you watch. Both turn cropping on if it's off, and are also in the notification."));
+        LinearLayout ar = Ui.row(this);
+        ar.addView(Ui.button(this, "Remove bars now", false, v -> detectSoon()), Ui.weight(this, 0));
+        autoSwitch = new Switch(this);
+        autoSwitch.setText("Automatic");
+        autoSwitch.setTextColor(Ui.TEXT);
+        autoSwitch.setTextSize(15);
+        autoSwitch.setTypeface(Ui.MEDIUM);
+        autoSwitch.setSwitchPadding(Ui.dp(this, 10));
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        autoSwitch.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, 0xFFB8BEC8}));
+        autoSwitch.setTrackTintList(new ColorStateList(states, new int[]{0x99FFB547, 0xFF3A3F4A}));
+        autoSwitch.setOnCheckedChangeListener((v, on) -> { if (!updatingSwitch) setAuto(on); });
+        LinearLayout.LayoutParams swp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        swp.setMarginStart(Ui.dp(this, 16));
+        ar.addView(autoSwitch, swp);
+        auto.addView(ar, Ui.topMargin(this, 10));
+        col.addView(auto);
+
         // Crop
         LinearLayout crop = Ui.card(this);
         crop.addView(Ui.title(this, "Crop the picture"));
@@ -125,31 +151,6 @@ public class MainActivity extends Activity {
             crop.addView(row, Ui.topMargin(this, 6));
         }
         col.addView(crop);
-
-        // Automatic
-        LinearLayout auto = Ui.card(this);
-        auto.addView(Ui.title(this, "Find the black bars for me"));
-        auto.addView(Ui.note(this, "Remove bars now looks at your video 4 seconds after you tap it, so you have time "
-                + "to switch to it with its controls hidden, and saves the result below. Automatic keeps checking "
-                + "while you watch. Both are also in the notification."));
-        LinearLayout ar = Ui.row(this);
-        ar.addView(Ui.button(this, "Remove bars now", false, v -> detectSoon()), Ui.weight(this, 0));
-        autoSwitch = new Switch(this);
-        autoSwitch.setText("Automatic");
-        autoSwitch.setTextColor(Ui.TEXT);
-        autoSwitch.setTextSize(15);
-        autoSwitch.setTypeface(Ui.MEDIUM);
-        autoSwitch.setSwitchPadding(Ui.dp(this, 10));
-        int[][] states = {{android.R.attr.state_checked}, {}};
-        autoSwitch.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, 0xFFB8BEC8}));
-        autoSwitch.setTrackTintList(new ColorStateList(states, new int[]{0x99FFB547, 0xFF3A3F4A}));
-        autoSwitch.setOnCheckedChangeListener((v, on) -> { if (!updatingSwitch) setAuto(on); });
-        LinearLayout.LayoutParams swp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        swp.setMarginStart(Ui.dp(this, 16));
-        ar.addView(autoSwitch, swp);
-        auto.addView(ar, Ui.topMargin(this, 10));
-        col.addView(auto);
 
         // Saved crops
         LinearLayout saved = Ui.card(this);
@@ -228,13 +229,26 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int code, Intent data) {
         if (req != REQ_CAPTURE) return;
-        if (code != RESULT_OK || data == null) { toast("Screen sharing was not allowed"); return; }
+        if (code != RESULT_OK || data == null) {
+            afterStart = null;
+            prefs.edit().putBoolean("auto", false).apply();
+            refresh();
+            toast("Screen sharing was not allowed");
+            return;
+        }
         startForegroundService(new Intent(this, CastService.class).putExtra("code", code).putExtra("data", data));
         waitForServiceThenShow(30);
     }
 
     private void waitForServiceThenShow(int triesLeft) {
-        if (CastService.instance != null) { maybeShowOnProjector(); refresh(); return; }
+        if (CastService.instance != null) {
+            maybeShowOnProjector();
+            refresh();
+            Runnable r = afterStart;
+            afterStart = null;
+            if (r != null) r.run();
+            return;
+        }
         if (triesLeft > 0) handler.postDelayed(() -> waitForServiceThenShow(triesLeft - 1), 100);
     }
 
@@ -281,12 +295,12 @@ public class MainActivity extends Activity {
     private void setAuto(boolean on) {
         if (CastService.instance != null) CastService.instance.setAuto(on);
         else prefs.edit().putBoolean("auto", on).apply();
-        if (on && CastService.instance == null) toast("Automatic starts when you start cropping");
         refresh();
+        if (on && CastService.instance == null) toggleCrop(); // Automatic needs cropping on; the service starts it
     }
 
     private void detectSoon() {
-        if (CastService.instance == null) { toast("Tap Start cropping first"); return; }
+        if (CastService.instance == null) { afterStart = this::detectSoon; toggleCrop(); return; }
         toast("Switch to your video now. Checking in 4 seconds.");
         handler.postDelayed(() -> { if (CastService.instance != null) CastService.instance.detectNow(false); }, 4000);
     }

@@ -157,6 +157,16 @@ public class CastService extends Service {
         if (pick != null) saveSnapshot(this, pick.bitmap);
     }
 
+    /** A picture with nothing in it, as a screen that hasn't drawn yet gives: not worth keeping. */
+    private static boolean blank(android.graphics.Bitmap b) {
+        for (int y = 1; y < 8; y++)
+            for (int x = 1; x < 8; x++) {
+                int p = b.getPixel(b.getWidth() * x / 8, b.getHeight() * y / 8);
+                if (((p >> 16) & 0xff) > 8 || ((p >> 8) & 0xff) > 8 || (p & 0xff) > 8) return false;
+            }
+        return true;
+    }
+
     /** While the video is showing, keeps the last few seconds of pictures, one per second. */
     private final Runnable snapTick = new Runnable() {
         @Override public void run() {
@@ -164,7 +174,7 @@ public class CastService extends Service {
             handler.postDelayed(this, 1000);
             if (appVisible > 0 || android.os.SystemClock.uptimeMillis() < snapsFrom) return;
             grab(SNAP_WIDTH, b -> {
-                if (b == null || appVisible > 0) return;
+                if (b == null || appVisible > 0 || blank(b)) return;
                 snaps.addLast(new Snap(android.os.SystemClock.uptimeMillis(), b));
                 while (snaps.size() > 4) snaps.removeFirst();
             });
@@ -295,8 +305,6 @@ public class CastService extends Service {
             // The screen is opaque; some phones leave the alpha byte at 0, which would save as black.
             full.setHasAlpha(false);
             android.graphics.Bitmap img = android.graphics.Bitmap.createBitmap(full, 0, 0, Math.min(iw, rs / ps), rows);
-            android.util.Log.i("szcast", "reader picture " + iw + "x" + rows + " stride " + rs + "/" + ps
-                    + " centre " + Integer.toHexString(full.getPixel(iw / 2, rows / 2)));
             return android.graphics.Bitmap.createScaledBitmap(img, w, h, true);
         } catch (Exception e) {
             android.util.Log.w("szcast", "could not read the screen picture", e);
