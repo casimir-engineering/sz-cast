@@ -1,32 +1,36 @@
 # SZ Cast - Open Source Miracast
 
-SZ Cast mirrors your Android phone to a Miracast projector or TV, with sound, and can crop the picture so the black bars around a video disappear on the big screen.
+SZ Cast mirrors your Android phone to a Miracast wireless display (TV, projector, monitor), with sound, and can crop the picture so the black bars around a video disappear on the big screen.
 
 ## What it does
 
-- **Connect** to a Miracast receiver using the phone's own wireless display support. Picture and sound go to the projector.
-- **Remove black bars.** The projector shows only the part of the screen you keep, enlarged to fill it without ever stretching the image.
-  - **Presets:** whole screen, 16:9 video, wide film.
-  - **Sliders** for left, top, right and bottom.
-  - **Auto-detect once:** looks at your video once, crops to it and saves the result as a card (with the frame it was taken from), so you can reuse it later.
+- **Connect** to a wireless display using the phone's own Miracast support. Picture and sound go to the display.
+- **Find the black bars for you.**
+  - **Auto-detect once:** looks at your video 5 seconds after you tap it, crops to it and saves the result as a card (with the frame it was taken from), so you can reuse it later.
   - **Live auto-crop:** keeps checking the picture every second and follows the video as it changes.
-- Auto-detect once and Live auto-crop are also buttons in the notification, so you never have to leave the video.
+  - Both start cropping if it's off, and are also buttons in the notification, so you never have to leave the video.
+- **Crop the picture.** The display shows only the part of the screen you keep, enlarged to fill it without ever stretching the image.
+  - **Adjust on the picture:** SZ Cast keeps the last picture of your video from before you opened it. Drag the crop box's corners or edges on it, or move it, then apply it or save it as a card.
+  - **Video shapes:** whole screen, 4:3, 16:9, 1.85:1, 2:1, 2.20:1, 21:9, 2.39:1 Cinemascope, 2.76:1 Ultra Panavision. Pick one to crop to the middle of the screen, or in the editor to keep that shape while you resize.
+  - **Resolution:** Full (the phone's own), 1080p or 720p for the cropped picture. Full keeps the most detail; lower settings ask less of the phone. The resolution Miracast itself streams at is chosen by the phone and the display.
+- Cropping works before a display is connected, so you can prepare the crop first.
+- The cropped picture is drawn straight by the system compositor, adding as little delay as possible on top of plain mirroring.
 
 Only real black counts as a bar: dark scenes are never cut, and subtitles shown inside a letterbox bar stay visible.
 
 ## What you need
 
 - An Android 10 or later phone that can cast to Miracast receivers itself (often called Cast, Wireless display or Screen mirroring in the phone's settings). Many Xiaomi, Samsung and other phones can; Google Pixel phones cannot.
-- A projector or TV with a Miracast receiver. Open its screen mirroring screen before connecting.
+- A TV, projector or monitor with a Miracast receiver. Turn on its screen mirroring before connecting.
 
 Tested with a Xiaomi phone on Android 16 and an XGIMI projector.
 
 ## Using it
 
-1. Open the projector's screen mirroring screen.
-2. In SZ Cast, tap **Connect to projector** and pick the projector.
-3. To remove black bars, tap **Start cropping** and choose **Share entire screen** when Android asks.
-4. Play your video, then use **Auto-detect once** or turn on **Live auto-crop**.
+1. Turn on screen mirroring on the wireless display.
+2. In SZ Cast, tap **Connect** and pick the display.
+3. Play your video, then use **Auto-detect once** or turn on **Live auto-crop**, or pick a video shape. Choose **Share entire screen** when Android asks.
+4. To fine-tune, go back to SZ Cast and tap **Adjust on the picture**.
 
 Apps that block screen recording (some streaming apps) show black while cropping is on. Plain mirroring is not affected.
 
