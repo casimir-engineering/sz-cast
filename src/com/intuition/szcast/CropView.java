@@ -102,7 +102,8 @@ public class CropView extends FrameLayout implements SurfaceHolder.Callback,
     @Override public void surfaceCreated(SurfaceHolder h) {
         if (sv == null || h != sv.getHolder()) return;
         cover();
-        if (!sizeMatches()) { replace(); return; }
+        // Made for a size the capture no longer has: swap it, outside this callback (it runs mid-layout).
+        if (!sizeMatches()) { main.post(() -> { if (sv.getHolder() == h && !sizeMatches()) replace(); }); return; }
         CastService cs = CastService.instance;
         if (cs == null) return;
         attached = h.getSurface();
