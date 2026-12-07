@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.intuition.szcast" android:versionCode="1" android:versionName="0.1">
+    package="com.intuition.szcast" android:versionCode="2" android:versionName="0.2">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-    <application android:label="SZ Cast" android:icon="@android:drawable/ic_menu_slideshow"
-        android:theme="@android:style/Theme.DeviceDefault">
+    <application android:label="SZ Cast" android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize">
             <intent-filter>
@@ -14,6 +14,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".CropEditorActivity" android:exported="false"/>
         <activity android:name=".ProjectorActivity" android:exported="false"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
             android:launchMode="singleInstance" android:excludeFromRecents="true"

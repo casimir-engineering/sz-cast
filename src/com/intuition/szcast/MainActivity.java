@@ -5,7 +5,13 @@ import android.app.ActivityOptions;
 import android.app.Presentation;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Typeface;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.display.DisplayManager;
 import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
@@ -13,36 +19,41 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.DisplayMetrics;
 import android.view.Display;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
+import android.view.ViewOutlineProvider;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class MainActivity extends Activity {
     private static MainActivity shown;
     private static final int REQ_CAPTURE = 1;
-    private static final String[] SIDE_NAMES = {"Left", "Top", "Right", "Bottom"};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private DisplayManager dm;
     private SharedPreferences prefs;
-    private TextView status;
-    private Button cropButton, autoButton;
+    private TextView status, cropButton, cropNote, previewHint;
+    private View statusDot;
+    private Switch autoSwitch;
+    private CropFrameView preview;
     private LinearLayout cardList;
-    private final SeekBar[] bars = new SeekBar[4];
-    private final TextView[] barLabels = new TextView[4];
+    private final List<View> formatRows = new ArrayList<>();
     private Presentation presentation;
-    private boolean updatingBars;
+    private boolean updatingSwitch;
 
     static void refreshIfShown() { if (shown != null) { shown.refresh(); shown.showCards(); } }
 
     private final SharedPreferences.OnSharedPreferenceChangeListener cropWatch = (p, k) -> {
-        if (!"cards".equals(k)) refreshBars();
+        if (!"cards".equals(k)) refresh();
     };
 
     private final DisplayManager.DisplayListener displayWatch = new DisplayManager.DisplayListener() {
@@ -53,69 +64,100 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Ui.window(this);
         dm = getSystemService(DisplayManager.class);
         prefs = Crop.prefs(this);
-        int pad = dp(16);
+        int pad = Ui.dp(this, 16);
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(pad, pad, pad, pad);
+        col.setPadding(pad, Ui.dp(this, 28), pad, pad);
 
-        status = new TextView(this);
-        status.setTextSize(18);
-        status.setTypeface(Typeface.DEFAULT_BOLD);
-        col.addView(status);
+        // Header: name and connection state
+        TextView name = Ui.text(this, "SZ Cast", 30, Ui.TEXT);
+        name.setTypeface(Ui.MEDIUM);
+        col.addView(name);
+        LinearLayout statusRow = Ui.row(this);
+        statusDot = new View(this);
+        statusRow.addView(statusDot, new LinearLayout.LayoutParams(Ui.dp(this, 9), Ui.dp(this, 9)));
+        status = Ui.text(this, "", 15, Ui.TEXT2);
+        status.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        statusRow.addView(status);
+        LinearLayout.LayoutParams sp = Ui.topMargin(this, 4);
+        sp.bottomMargin = Ui.dp(this, 18);
+        col.addView(statusRow, sp);
 
-        col.addView(button("Connect to projector", v -> openCastPicker()));
-        col.addView(button("Disconnect", v -> disconnect()));
+        // Projector
+        LinearLayout proj = Ui.card(this);
+        proj.addView(Ui.title(this, "Wireless display"));
+        proj.addView(Ui.note(this, "Turn on screen mirroring on the wireless display, then pick it from the list."));
+        LinearLayout pr = Ui.row(this);
+        pr.addView(Ui.button(this, "Connect", true, v -> openCastPicker()), Ui.weight(this, 0));
+        pr.addView(Ui.button(this, "Disconnect", false, v -> disconnect()), Ui.weight(this, 10));
+        proj.addView(pr, Ui.topMargin(this, 10));
+        col.addView(proj);
 
-        col.addView(heading("Remove black bars"));
-        col.addView(note("Crops the picture sent to the projector. Sound keeps playing as usual. "
-                + "Choose “Entire screen” when Android asks what to share."));
-        cropButton = button("", v -> toggleCrop());
-        col.addView(cropButton);
+        // Crop
+        LinearLayout crop = Ui.card(this);
+        crop.addView(Ui.title(this, "Crop the picture"));
+        cropNote = Ui.note(this, "");
+        crop.addView(cropNote);
+        cropButton = Ui.button(this, "", true, v -> toggleCrop());
+        crop.addView(cropButton, Ui.topMargin(this, 10));
 
-        LinearLayout presets = new LinearLayout(this);
-        presets.addView(button("Whole screen", v -> setCrop(new float[4])), weight());
-        presets.addView(button("16:9 video", v -> preset(16f / 9f)), weight());
-        presets.addView(button("Wide film", v -> preset(2.39f)), weight());
-        col.addView(presets);
+        preview = new CropFrameView(this, false);
+        preview.setClipToOutline(true);
+        preview.setOutlineProvider(roundedOutline(14));
+        preview.setOnClickListener(v -> startActivity(new Intent(this, CropEditorActivity.class)));
+        crop.addView(preview, Ui.topMargin(this, 16));
+        previewHint = Ui.note(this, "");
+        crop.addView(previewHint);
+        crop.addView(Ui.button(this, "Adjust on the picture", false,
+                v -> startActivity(new Intent(this, CropEditorActivity.class))), Ui.topMargin(this, 8));
 
-        LinearLayout autoRow = new LinearLayout(this);
-        autoRow.addView(button("Remove bars now", v -> detectSoon()), weight());
-        autoButton = button("", v -> toggleAuto());
-        autoRow.addView(autoButton, weight());
-        col.addView(autoRow);
-        col.addView(note("\u201cRemove bars now\u201d looks at your video 4 seconds after you tap it and saves the result "
-                + "below: have the video playing with its controls hidden by then. Automatic keeps checking while "
-                + "you watch. Both are also in the notification."));
-
-        col.addView(note("Fine-tune for videos watched sideways:"));
-        for (int i = 0; i < 4; i++) {
-            final int side = i;
-            barLabels[i] = new TextView(this);
-            col.addView(barLabels[i]);
-            bars[i] = new SeekBar(this);
-            bars[i].setMax(450); // tenths of a percent, up to 45 %
-            bars[i].setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                public void onProgressChanged(SeekBar s, int p, boolean user) {
-                    if (updatingBars) return;
-                    float[] c = Crop.get(prefs, true);
-                    c[side] = p / 1000f;
-                    stopAuto();
-                    Crop.set(prefs, true, c);
-                    showBarLabels(c);
-                }
-                public void onStartTrackingTouch(SeekBar s) {}
-                public void onStopTrackingTouch(SeekBar s) {}
-            });
-            col.addView(bars[i]);
+        TextView fmt = Ui.text(this, "Video shape", 15, Ui.TEXT);
+        fmt.setTypeface(Ui.MEDIUM);
+        crop.addView(fmt, Ui.topMargin(this, 20));
+        crop.addView(Ui.note(this, "Keeps the middle of the screen in that shape."));
+        for (Formats.Format f : Formats.ALL) {
+            View row = formatRow(f);
+            formatRows.add(row);
+            crop.addView(row, Ui.topMargin(this, 6));
         }
+        col.addView(crop);
 
-        col.addView(heading("Saved crops"));
+        // Automatic
+        LinearLayout auto = Ui.card(this);
+        auto.addView(Ui.title(this, "Find the black bars for me"));
+        auto.addView(Ui.note(this, "Remove bars now looks at your video 4 seconds after you tap it, so you have time "
+                + "to switch to it with its controls hidden, and saves the result below. Automatic keeps checking "
+                + "while you watch. Both are also in the notification."));
+        LinearLayout ar = Ui.row(this);
+        ar.addView(Ui.button(this, "Remove bars now", false, v -> detectSoon()), Ui.weight(this, 0));
+        autoSwitch = new Switch(this);
+        autoSwitch.setText("Automatic");
+        autoSwitch.setTextColor(Ui.TEXT);
+        autoSwitch.setTextSize(15);
+        autoSwitch.setTypeface(Ui.MEDIUM);
+        autoSwitch.setSwitchPadding(Ui.dp(this, 10));
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        autoSwitch.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, 0xFFB8BEC8}));
+        autoSwitch.setTrackTintList(new ColorStateList(states, new int[]{0x99FFB547, 0xFF3A3F4A}));
+        autoSwitch.setOnCheckedChangeListener((v, on) -> { if (!updatingSwitch) setAuto(on); });
+        LinearLayout.LayoutParams swp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        swp.setMarginStart(Ui.dp(this, 16));
+        ar.addView(autoSwitch, swp);
+        auto.addView(ar, Ui.topMargin(this, 10));
+        col.addView(auto);
+
+        // Saved crops
+        LinearLayout saved = Ui.card(this);
+        saved.addView(Ui.title(this, "Saved crops"));
         cardList = new LinearLayout(this);
         cardList.setOrientation(LinearLayout.VERTICAL);
-        col.addView(cardList);
+        saved.addView(cardList);
+        col.addView(saved);
 
         ScrollView sv = new ScrollView(this);
         sv.addView(col);
@@ -127,14 +169,17 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         shown = this;
+        CastService.appShown();
         dm.registerDisplayListener(displayWatch, handler);
         prefs.registerOnSharedPreferenceChangeListener(cropWatch);
+        loadPreview();
         refresh();
         showCards();
     }
 
     @Override protected void onPause() {
         shown = null;
+        CastService.appHidden();
         dm.unregisterDisplayListener(displayWatch);
         prefs.unregisterOnSharedPreferenceChangeListener(cropWatch);
         super.onPause();
@@ -161,7 +206,7 @@ public class MainActivity extends Activity {
             DisplayManager.class.getMethod("disconnectWifiDisplay").invoke(dm);
             toast("Disconnecting");
         } catch (Exception e) {
-            toast("Tap the projector's name to disconnect");
+            toast("Tap its name in the list to disconnect");
             openCastPicker();
         }
     }
@@ -215,18 +260,16 @@ public class MainActivity extends Activity {
         if (presentation != null) presentation.dismiss();
     }
 
-    private void preset(float videoAspect) {
+    /** The phone screen held sideways, the way videos are watched. */
+    private float[] landscapeScreen() {
         int[] p = CastService.phoneScreen(dm);
-        float w = Math.max(p[0], p[1]), h = Math.min(p[0], p[1]);
-        float[] c = new float[4];
-        if (w / h > videoAspect) c[0] = c[2] = (w - h * videoAspect) / 2f / w;   // bars at the sides
-        else c[1] = c[3] = (h - w / videoAspect) / 2f / h;                     // bars top and bottom
-        setCrop(c);
+        return new float[]{Math.max(p[0], p[1]), Math.min(p[0], p[1])};
     }
 
-    private void setCrop(float[] c) {
+    private void applyFormat(Formats.Format f) {
+        float[] s = landscapeScreen();
         stopAuto();
-        Crop.set(prefs, true, c);
+        Crop.set(prefs, true, Formats.crop(f.ratio, s[0], s[1]));
         refresh();
     }
 
@@ -235,108 +278,155 @@ public class MainActivity extends Activity {
         else prefs.edit().putBoolean("auto", false).apply();
     }
 
-    private void toggleAuto() {
-        boolean on = !prefs.getBoolean("auto", false);
+    private void setAuto(boolean on) {
         if (CastService.instance != null) CastService.instance.setAuto(on);
         else prefs.edit().putBoolean("auto", on).apply();
-        if (on && CastService.instance == null) toast("Automatic will start when you start cropping");
+        if (on && CastService.instance == null) toast("Automatic starts when you start cropping");
         refresh();
     }
 
     private void detectSoon() {
-        if (CastService.instance == null) { toast("Start cropping first"); return; }
+        if (CastService.instance == null) { toast("Tap Start cropping first"); return; }
         toast("Switch to your video now. Checking in 4 seconds.");
         handler.postDelayed(() -> { if (CastService.instance != null) CastService.instance.detectNow(false); }, 4000);
     }
 
+    // ---- views ----
+
+    private View formatRow(Formats.Format f) {
+        LinearLayout row = Ui.row(this);
+        row.setMinimumHeight(Ui.dp(this, 48));
+        row.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        row.setClickable(true);
+        row.setOnClickListener(v -> applyFormat(f));
+        ShapeIcon icon = new ShapeIcon(f.ratio);
+        row.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 22)));
+        TextView n = Ui.text(this, f.name, 15, Ui.TEXT);
+        n.setTypeface(Ui.MEDIUM);
+        row.addView(n, Ui.weight(this, 14));
+        TextView r = Ui.text(this, f.ratioText, 14, Ui.TEXT2);
+        row.addView(r);
+        row.setTag(new Object[]{f, icon, n, r});
+        return row;
+    }
+
+    /** A small rectangle in the format's shape (the whole screen for "Whole screen"). */
+    private final class ShapeIcon extends View {
+        private final float ratio;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int color = Ui.TEXT2;
+
+        ShapeIcon(float ratio) { super(MainActivity.this); this.ratio = ratio; }
+
+        @Override protected void onDraw(Canvas c) {
+            float[] s = landscapeScreen();
+            float r = ratio > 0 ? ratio : s[0] / s[1];
+            float w = getWidth(), h = w / r;
+            if (h > getHeight()) { h = getHeight(); w = h * r; }
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Ui.dp(getContext(), 2));
+            float x = (getWidth() - w) / 2f, y = (getHeight() - h) / 2f, i = paint.getStrokeWidth() / 2f;
+            c.drawRoundRect(x + i, y + i, x + w - i, y + h - i, Ui.dp(getContext(), 3), Ui.dp(getContext(), 3), paint);
+        }
+    }
+
+    private ViewOutlineProvider roundedOutline(float radiusDp) {
+        return new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dp(MainActivity.this, radiusDp));
+            }
+        };
+    }
+
+    private void loadPreview() {
+        java.io.File f = CastService.snapshotFile(this);
+        Bitmap b = f.exists() ? BitmapFactory.decodeFile(f.getPath()) : null;
+        preview.setBitmap(b);
+        preview.setVisibility(b == null ? View.GONE : View.VISIBLE);
+    }
+
     private void showCards() {
         cardList.removeAllViews();
-        java.util.List<Cards.Card> cards = Cards.load(this);
+        List<Cards.Card> cards = Cards.load(this);
         if (cards.isEmpty()) {
-            cardList.addView(note("None yet. Use \u201cRemove bars now\u201d while a video is playing."));
+            cardList.addView(Ui.note(this, "None yet. Crops you save from Remove bars now or from the picture show up here."));
             return;
         }
+        float[] s = landscapeScreen();
         for (Cards.Card k : cards) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setPadding(0, dp(6), 0, dp(6));
-            android.widget.ImageView img = new android.widget.ImageView(this);
+            LinearLayout row = Ui.row(this);
+            ImageView img = new ImageView(this);
             img.setAdjustViewBounds(true);
-            img.setImageBitmap(android.graphics.BitmapFactory.decodeFile(k.image(this).getPath()));
-            row.addView(img, new LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT));
+            img.setImageBitmap(BitmapFactory.decodeFile(k.image(this).getPath()));
+            img.setClipToOutline(true);
+            img.setOutlineProvider(roundedOutline(10));
+            row.addView(img, new LinearLayout.LayoutParams(Ui.dp(this, 140), ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout side = new LinearLayout(this);
             side.setOrientation(LinearLayout.VERTICAL);
-            side.setPadding(dp(10), 0, 0, 0);
-            TextView t = new TextView(this);
-            t.setText(String.format("Left %.1f %%  Right %.1f %%\nTop %.1f %%  Bottom %.1f %%",
-                    k.crop[0] * 100, k.crop[2] * 100, k.crop[1] * 100, k.crop[3] * 100));
+            float w = k.landscape ? s[0] : s[1], h = k.landscape ? s[1] : s[0];
+            Formats.Format f = Formats.match(k.crop, w, h);
+            TextView t = Ui.text(this, f != null ? f.name + "  " + f.ratioText : "Keeps " + Formats.keptRatio(k.crop, w, h),
+                    15, Ui.TEXT);
+            t.setTypeface(Ui.MEDIUM);
             side.addView(t);
-            LinearLayout btns = new LinearLayout(this);
-            btns.addView(button("Use", v -> {
+            LinearLayout btns = Ui.row(this);
+            btns.addView(Ui.button(this, "Use", true, v -> {
                 stopAuto();
                 Crop.set(prefs, k.landscape, k.crop);
                 toast("Crop applied");
                 refresh();
-            }));
-            btns.addView(button("Delete", v -> { Cards.delete(this, k.id); showCards(); }));
-            side.addView(btns);
-            row.addView(side, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            cardList.addView(row);
+            }), Ui.weight(this, 0));
+            btns.addView(Ui.button(this, "Delete", false, v -> { Cards.delete(this, k.id); showCards(); }),
+                    Ui.weight(this, 8));
+            side.addView(btns, Ui.topMargin(this, 8));
+            row.addView(side, Ui.weight(this, 14));
+            cardList.addView(row, Ui.topMargin(this, 12));
         }
     }
 
-    // ---- UI ----
-
     private void refresh() {
         Display d = projector();
-        status.setText(d == null ? "Projector not connected" : "Connected to " + d.getName());
+        status.setText(d == null ? "Not connected" : "Connected to " + d.getName());
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(d == null ? Ui.TEXT2 : Ui.GOOD);
+        statusDot.setBackground(dot);
+
         boolean cropping = CastService.instance != null;
         cropButton.setText(cropping ? "Stop cropping" : "Start cropping");
-        refreshBars();
-    }
+        cropButton.setBackground(Ui.pressable(this, cropping ? Ui.SURFACE2 : Ui.ACCENT, 24));
+        cropButton.setTextColor(cropping ? Ui.TEXT : Ui.ON_ACCENT);
+        cropNote.setText(cropping
+                ? "The wireless display shows only the area you keep, enlarged without stretching. Sound plays as usual."
+                : "Shows only part of your phone's screen on the wireless display, to remove the black bars around a video. "
+                + "When Android asks what to share, choose Entire screen.");
 
-    private void refreshBars() {
-        autoButton.setText(prefs.getBoolean("auto", false) ? "Automatic: on" : "Automatic: off");
+        updatingSwitch = true;
+        autoSwitch.setChecked(prefs.getBoolean("auto", false));
+        updatingSwitch = false;
+
         float[] c = Crop.get(prefs, true);
-        updatingBars = true;
-        for (int i = 0; i < 4; i++) bars[i].setProgress(Math.round(c[i] * 1000));
-        updatingBars = false;
-        showBarLabels(c);
-    }
+        float[] s = landscapeScreen();
+        Formats.Format current = Formats.match(c, s[0], s[1]);
+        for (View row : formatRows) {
+            Object[] tag = (Object[]) row.getTag();
+            boolean on = tag[0] == current;
+            row.setBackground(Ui.pressable(this, on ? Ui.ACCENT : Ui.SURFACE2, 14));
+            ((TextView) tag[2]).setTextColor(on ? Ui.ON_ACCENT : Ui.TEXT);
+            ((TextView) tag[3]).setTextColor(on ? Ui.ON_ACCENT : Ui.TEXT2);
+            ShapeIcon icon = (ShapeIcon) tag[1];
+            icon.color = on ? Ui.ON_ACCENT : Ui.TEXT2;
+            icon.invalidate();
+        }
 
-    private void showBarLabels(float[] c) {
-        for (int i = 0; i < 4; i++) barLabels[i].setText(String.format("%s: %.1f %%", SIDE_NAMES[i], c[i] * 100));
+        Bitmap pb = preview.bitmap();
+        if (pb != null) preview.setMargins(Crop.get(prefs, pb.getWidth() > pb.getHeight()));
+        previewHint.setText(pb != null
+                ? "The last picture of your video. The bright area is what the wireless display shows. Tap it to change the crop."
+                : cropping ? "Play your video for a few seconds and come back: its picture shows here so you can draw the crop."
+                : "After you start cropping and play a video, its picture shows here so you can draw the crop.");
     }
-
-    private Button button(String text, android.view.View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setOnClickListener(l);
-        return b;
-    }
-
-    private TextView heading(String t) {
-        TextView v = new TextView(this);
-        v.setText(t);
-        v.setTextSize(18);
-        v.setTypeface(Typeface.DEFAULT_BOLD);
-        v.setPadding(0, dp(24), 0, dp(4));
-        return v;
-    }
-
-    private TextView note(String t) {
-        TextView v = new TextView(this);
-        v.setText(t);
-        v.setPadding(0, dp(4), 0, dp(8));
-        return v;
-    }
-
-    private LinearLayout.LayoutParams weight() {
-        return new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-    }
-
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     private void toast(String t) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show(); }
 }

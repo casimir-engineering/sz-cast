@@ -24,7 +24,14 @@ final class Crop {
     static void set(SharedPreferences p, boolean landscape, float[] v) {
         String o = landscape ? "land_" : "port_";
         SharedPreferences.Editor e = p.edit();
-        for (int i = 0; i < 4; i++) e.putFloat(o + SIDES[i], Math.max(0f, Math.min(0.45f, v[i])));
+        float[] c = new float[4];
+        for (int i = 0; i < 4; i++) c[i] = Math.max(0f, Math.min(0.9f, v[i]));
+        // Always keep at least a tenth of the width and of the height.
+        for (int i = 0; i < 2; i++) {
+            float sum = c[i] + c[i + 2];
+            if (sum > 0.9f) { c[i] *= 0.9f / sum; c[i + 2] *= 0.9f / sum; }
+        }
+        for (int i = 0; i < 4; i++) e.putFloat(o + SIDES[i], c[i]);
         e.apply();
     }
 }

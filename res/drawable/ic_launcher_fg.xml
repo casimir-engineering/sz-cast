@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A wide picture with crop corners around it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFB547"
+        android:pathData="M32,44 L76,44 Q79,44 79,47 L79,61 Q79,64 76,64 L32,64 Q29,64 29,61 L29,47 Q29,44 32,44 Z"/>
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="4"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M23,46 L23,38 L31,38 M77,38 L85,38 L85,46 M85,62 L85,70 L77,70 M31,70 L23,70 L23,62"/>
+</vector>

@@ -69,7 +69,9 @@ public class CastService extends Service {
         dm = getSystemService(DisplayManager.class);
         dm.registerDisplayListener(rotationWatch, handler);
         computeSize();
+        useReader();
         if (isAuto()) handler.postDelayed(autoTick, 1000);
+        handler.postDelayed(snapTick, 1000);
         getSystemService(NotificationManager.class).notify(1, buildNotification());
         return START_NOT_STICKY;
     }
@@ -78,10 +80,11 @@ public class CastService extends Service {
 
     interface FrameGrab { void onFrame(android.graphics.Bitmap frame); }
 
-    /** Copies the latest captured frame, scaled to 480 px wide. Null when nothing is being shown. */
-    private void grab(FrameGrab cb) {
-        if (surface == null || frameW == 0) { cb.onFrame(null); return; }
-        int w = 480, h = Math.max(1, Math.round(480f * frameH / frameW));
+    /** Copies the latest captured frame, scaled to the given width. Null when nothing is being shown. */
+    private void grab(int width, FrameGrab cb) {
+        if (frameW == 0) { cb.onFrame(null); return; }
+        int w = width, h = Math.max(1, Math.round((float) width * frameH / frameW));
+        if (surface == null) { cb.onFrame(fromReader(w, h)); return; }
         android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
         try {
             android.view.PixelCopy.request(surface, b, r -> cb.onFrame(r == android.view.PixelCopy.SUCCESS ? b : null), handler);
@@ -92,32 +95,81 @@ public class CastService extends Service {
 
     /** One-off detection: applies the crop and saves it as a card. */
     void detectNow(boolean fromNotification) {
-        grab(frame -> {
-            if (frame != null) saveLastFrame(frame);
+        grab(SNAP_WIDTH, big -> {
+            if (big != null) saveSnapshot(this, big);
+            android.graphics.Bitmap frame = big == null ? null
+                    : android.graphics.Bitmap.createScaledBitmap(big, 480, Math.max(1, 480 * big.getHeight() / big.getWidth()), true);
             float[] c = frame == null ? null : BarDetector.detect(frame);
             if (c == null) {
-                toast(frame == null ? "Nothing is showing on the projector yet"
+                toast(frame == null ? "No picture of your screen yet. Try again in a moment."
                         : "Couldn't find the edges of the picture. Try again on a brighter scene.");
                 return;
             }
             boolean landscape = frameW > frameH;
             setAuto(false);
             Crop.set(Crop.prefs(this), landscape, c);
-            Cards.add(this, frame, c, landscape);
+            Cards.add(this, big, c, landscape);
             toast(c[0] + c[1] + c[2] + c[3] == 0 ? "No black bars found. Saved as a card."
                     : "Black bars removed. Saved as a card.");
             MainActivity.refreshIfShown();
         });
     }
 
-    /** Keeps the frame last looked at (Android/data/com.intuition.szcast/files/last-frame.png), to check what detection saw. */
-    private void saveLastFrame(android.graphics.Bitmap b) {
-        java.io.File dir = getExternalFilesDir(null);
-        if (dir == null) return;
-        try (java.io.FileOutputStream os = new java.io.FileOutputStream(new java.io.File(dir, "last-frame.png"))) {
-            b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
+    // ---- the screenshot the crop editor works on ----
+
+    static final int SNAP_WIDTH = 960;
+    /** How many of SZ Cast's own screens are showing; while any is, the phone shows SZ Cast, not the video. */
+    private static int appVisible;
+    private static final class Snap {
+        final long at; final android.graphics.Bitmap bitmap;
+        Snap(long at, android.graphics.Bitmap bitmap) { this.at = at; this.bitmap = bitmap; }
+    }
+    private final java.util.ArrayDeque<Snap> snaps = new java.util.ArrayDeque<>();
+    private long snapsFrom;
+
+    static java.io.File snapshotFile(android.content.Context c) { return new java.io.File(c.getFilesDir(), "last-frame.jpg"); }
+
+    static void saveSnapshot(android.content.Context c, android.graphics.Bitmap b) {
+        try (java.io.FileOutputStream os = new java.io.FileOutputStream(snapshotFile(c))) {
+            b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, os);
         } catch (Exception ignored) {}
     }
+
+    /** One of SZ Cast's screens came to the front: keep what was on screen just before as the screenshot. */
+    static void appShown() {
+        if (++appVisible == 1 && instance != null) instance.keepSnapshot();
+    }
+
+    static void appHidden() {
+        if (--appVisible == 0 && instance != null) instance.snapsFrom = android.os.SystemClock.uptimeMillis() + 1500;
+    }
+
+    /**
+     * Picks the newest picture taken at least 2.5 s before SZ Cast came to the front, so the notification shade
+     * or the app switcher the user went through to get here is not in it.
+     */
+    private void keepSnapshot() {
+        long now = android.os.SystemClock.uptimeMillis();
+        Snap pick = null;
+        for (Snap s : snaps) if (now - s.at >= 2500) pick = s;
+        if (pick == null) pick = snaps.peekFirst();
+        snaps.clear();
+        if (pick != null) saveSnapshot(this, pick.bitmap);
+    }
+
+    /** While the video is showing, keeps the last few seconds of pictures, one per second. */
+    private final Runnable snapTick = new Runnable() {
+        @Override public void run() {
+            if (instance != CastService.this) return;
+            handler.postDelayed(this, 1000);
+            if (appVisible > 0 || android.os.SystemClock.uptimeMillis() < snapsFrom) return;
+            grab(SNAP_WIDTH, b -> {
+                if (b == null || appVisible > 0) return;
+                snaps.addLast(new Snap(android.os.SystemClock.uptimeMillis(), b));
+                while (snaps.size() > 4) snaps.removeFirst();
+            });
+        }
+    };
 
     boolean isAuto() { return Crop.prefs(this).getBoolean("auto", false); }
 
@@ -135,7 +187,7 @@ public class CastService extends Service {
     /** Automatic mode: checks the picture every second; a new crop must be seen twice in a row before it applies. */
     private final Runnable autoTick = new Runnable() {
         @Override public void run() {
-            grab(frame -> {
+            grab(480, frame -> {
                 float[] c = frame == null ? null : BarDetector.detect(frame);
                 if (c != null && BarDetector.close(c, lastSeen)) {
                     boolean landscape = frameW > frameH;
@@ -161,7 +213,7 @@ public class CastService extends Service {
         boolean on = projection != null && isAuto();
         return new Notification.Builder(this, "cast")
                 .setSmallIcon(android.R.drawable.ic_menu_slideshow)
-                .setContentTitle(on ? "Removing black bars automatically" : "Cropping the picture on the projector")
+                .setContentTitle(on ? "Removing black bars automatically" : "Cropping the picture on the wireless display")
                 .setContentText("Tap to change the crop or stop")
                 .addAction(new Notification.Action.Builder(null, "Remove bars now", detect).build())
                 .addAction(new Notification.Action.Builder(null, on ? "Automatic: on" : "Automatic: off", auto).build())
@@ -197,7 +249,59 @@ public class CastService extends Service {
         if (!computeSize()) return;
         if (texture != null) texture.setDefaultBufferSize(frameW, frameH);
         if (vd != null) vd.resize(frameW, frameH, dpi);
+        if (texture == null) useReader();
         for (FrameListener l : new ArrayList<>(listeners)) l.onFrameSize(frameW, frameH);
+    }
+
+    // ---- capture while nothing shows it on a big screen, so pictures and bar detection still work ----
+
+    private android.media.ImageReader reader;
+    private android.media.Image held; // the newest picture the reader got
+
+    private void useReader() {
+        if (projection == null || frameW == 0) return;
+        if (reader == null || reader.getWidth() != frameW || reader.getHeight() != frameH) {
+            if (held != null) { held.close(); held = null; }
+            if (reader != null) reader.close();
+            reader = android.media.ImageReader.newInstance(frameW, frameH, android.graphics.PixelFormat.RGBA_8888, 3);
+            reader.setOnImageAvailableListener(r -> {
+                android.media.Image i;
+                try { i = r.acquireLatestImage(); } catch (IllegalStateException e) { return; }
+                if (i == null) return;
+                if (held != null) held.close();
+                held = i;
+            }, handler);
+        }
+        if (vd == null) {
+            vd = projection.createVirtualDisplay("sz-cast", frameW, frameH, dpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.getSurface(), null, handler);
+        } else {
+            vd.resize(frameW, frameH, dpi);
+            vd.setSurface(reader.getSurface());
+        }
+    }
+
+    private android.graphics.Bitmap fromReader(int w, int h) {
+        if (held == null) return null;
+        try {
+            android.media.Image.Plane p = held.getPlanes()[0];
+            java.nio.ByteBuffer buf = p.getBuffer();
+            int ps = p.getPixelStride(), rs = p.getRowStride(), iw = held.getWidth();
+            int rows = Math.min(held.getHeight(), buf.capacity() / rs);
+            android.graphics.Bitmap full = android.graphics.Bitmap.createBitmap(rs / ps, rows,
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            buf.rewind();
+            full.copyPixelsFromBuffer(buf);
+            // The screen is opaque; some phones leave the alpha byte at 0, which would save as black.
+            full.setHasAlpha(false);
+            android.graphics.Bitmap img = android.graphics.Bitmap.createBitmap(full, 0, 0, Math.min(iw, rs / ps), rows);
+            android.util.Log.i("szcast", "reader picture " + iw + "x" + rows + " stride " + rs + "/" + ps
+                    + " centre " + Integer.toHexString(full.getPixel(iw / 2, rows / 2)));
+            return android.graphics.Bitmap.createScaledBitmap(img, w, h, true);
+        } catch (Exception e) {
+            android.util.Log.w("szcast", "could not read the screen picture", e);
+            return null;
+        }
     }
 
     void attach(SurfaceTexture st, FrameListener l) {
@@ -220,17 +324,20 @@ public class CastService extends Service {
     void detach(SurfaceTexture st, FrameListener l) {
         listeners.remove(l);
         if (texture == st) {
-            if (vd != null) vd.setSurface(null);
             if (surface != null) surface.release();
             surface = null; texture = null;
+            useReader();
         }
     }
 
     @Override public void onDestroy() {
         instance = null;
         handler.removeCallbacks(autoTick);
+        handler.removeCallbacks(snapTick);
         if (dm != null) dm.unregisterDisplayListener(rotationWatch);
         if (vd != null) vd.release();
+        if (held != null) held.close();
+        if (reader != null) reader.close();
         if (projection != null) projection.stop();
         if (surface != null) surface.release();
         ProjectorActivity.closeAll();

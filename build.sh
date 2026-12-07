@@ -5,7 +5,8 @@ cd "${0:A:h}"
 SDK=$HOME/Library/Android/sdk; BT=$SDK/build-tools/36.0.0; PLAT=$SDK/platforms/android-36/android.jar
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17; PATH=$JAVA_HOME/bin:$SDK/platform-tools:$PATH
 rm -rf build; mkdir -p build/classes build/dex
-$BT/aapt2 link -o build/unsigned.apk -I $PLAT --manifest AndroidManifest.xml
+$BT/aapt2 compile --dir res -o build/res.zip
+$BT/aapt2 link -o build/unsigned.apk -I $PLAT --manifest AndroidManifest.xml build/res.zip
 javac -nowarn --release 17 -cp $PLAT -d build/classes src/com/intuition/szcast/*.java
 $BT/d8 --release --min-api 29 --lib $PLAT --output build/dex $(find build/classes -name '*.class')
 (cd build/dex && zip -qj ../unsigned.apk classes.dex)
