@@ -102,7 +102,7 @@ public class MainActivity extends Activity {
         // Automatic
         LinearLayout auto = Ui.card(this);
         auto.addView(Ui.title(this, "Find the black bars for me"));
-        auto.addView(Ui.note(this, "Remove bars now looks at your video 4 seconds after you tap it, so you have time "
+        auto.addView(Ui.note(this, "Remove bars now looks at your video 5 seconds after you tap it, so you have time "
                 + "to switch to it with its controls hidden, and saves the result below. Automatic keeps checking "
                 + "while you watch. Both turn cropping on if it's off, and are also in the notification."));
         LinearLayout ar = Ui.row(this);
@@ -321,8 +321,8 @@ public class MainActivity extends Activity {
 
     private void detectSoon() {
         if (CastService.instance == null) { afterStart = this::detectSoon; toggleCrop(); return; }
-        toast("Switch to your video now. Checking in 4 seconds.");
-        handler.postDelayed(() -> { if (CastService.instance != null) CastService.instance.detectNow(false); }, 4000);
+        toast("Switch to your video now. Checking in 5 seconds.");
+        handler.postDelayed(() -> { if (CastService.instance != null) CastService.instance.detectNow(false); }, 5000);
     }
 
     // ---- views ----
