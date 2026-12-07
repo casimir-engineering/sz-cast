@@ -36,7 +36,7 @@ echo "built $out/$apk"; cat $out/SHA256SUMS.txt
 if [[ $publish == --publish ]]; then
   git diff --quiet AndroidManifest.xml || { git add AndroidManifest.xml $notes; git commit -qm "SZ Cast $version"; }
   git push -q
-  gh release create v$version $out/$apk $out/SHA256SUMS.txt --notes-file $notes --title "SZ Cast $version"
+  gh release create v$version $out/$apk $out/SHA256SUMS.txt --repo casimir-engineering/sz-cast --notes-file $notes --title "SZ Cast $version"
 else
   echo "dry run: would commit the version, push, and run"
   echo "  gh release create v$version $out/$apk $out/SHA256SUMS.txt --notes-file $notes --title \"SZ Cast $version\""
