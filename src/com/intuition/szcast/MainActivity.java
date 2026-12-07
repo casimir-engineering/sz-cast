@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private CropFrameView preview;
     private LinearLayout cardList;
     private final List<View> formatRows = new ArrayList<>();
+    private final List<TextView> resolutionViews = new ArrayList<>();
     private Presentation presentation;
     private boolean updatingSwitch;
     private Runnable afterStart; // what to do once cropping has started (Remove bars now asked for it)
@@ -130,6 +131,25 @@ public class MainActivity extends Activity {
         crop.addView(cropNote);
         cropButton = Ui.button(this, "", true, v -> toggleCrop());
         crop.addView(cropButton, Ui.topMargin(this, 10));
+
+        TextView res = Ui.text(this, "Resolution", 15, Ui.TEXT);
+        res.setTypeface(Ui.MEDIUM);
+        crop.addView(res, Ui.topMargin(this, 20));
+        crop.addView(Ui.note(this, "Full keeps the most detail in the area you keep. Lower settings ask less of your phone."));
+        LinearLayout resRow = Ui.row(this);
+        int[][] options = {{0}, {1920}, {1280}};
+        String[] labels = {"Full", "1080p", "720p"};
+        for (int i = 0; i < options.length; i++) {
+            final int value = options[i][0];
+            TextView o = Ui.button(this, labels[i], false, v -> {
+                prefs.edit().putInt("capture_long_side", value).apply();
+                refresh();
+            });
+            o.setTag(value);
+            resolutionViews.add(o);
+            resRow.addView(o, Ui.weight(this, i == 0 ? 0 : 8));
+        }
+        crop.addView(resRow, Ui.topMargin(this, 8));
 
         preview = new CropFrameView(this, false);
         preview.setClipToOutline(true);
@@ -419,6 +439,13 @@ public class MainActivity extends Activity {
         updatingSwitch = true;
         autoSwitch.setChecked(prefs.getBoolean("auto", false));
         updatingSwitch = false;
+
+        int res = prefs.getInt("capture_long_side", 0);
+        for (TextView o : resolutionViews) {
+            boolean on = (Integer) o.getTag() == res;
+            o.setBackground(Ui.pressable(this, on ? Ui.ACCENT : Ui.SURFACE2, 24));
+            o.setTextColor(on ? Ui.ON_ACCENT : Ui.TEXT);
+        }
 
         float[] c = Crop.get(prefs, true);
         float[] s = landscapeScreen();
