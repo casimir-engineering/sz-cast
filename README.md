@@ -6,6 +6,11 @@ SZ Cast mirrors your Android phone to a Miracast wireless display (TV, projector
 
 Android 10 or later
 
+<p>
+  <img src="docs/screenshots/main.png" alt="The main screen: connect to a wireless display, find the black bars, crop the picture" width="280">
+  <img src="docs/screenshots/crop.png" alt="Cropping: resolution and video shapes from Classic TV to Cinemascope" width="280">
+</p>
+
 ## What it does
 
 - **Connect** to a wireless display using the phone's own Miracast support. Picture and sound go to the display.
